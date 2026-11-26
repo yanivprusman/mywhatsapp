@@ -102,7 +102,6 @@ private fun notifyPost(p: WantedPost) {
         val id = out.readLine()?.trim()?.toLongOrNull()
         if (id != null) Raised.add(id, p.chatJid, m.ts)
         val action = out.readText().trim()
-        if (id != null) Raised.remove(id) // clicked, dismissed or closed: it is gone from the list
         when (action) {
             "open" -> Launch.openChat.value = p.chatJid
             "message" -> openWhatsApp(m.sender)?.let { System.err.println("MyWhatsApp: $it") }
@@ -114,7 +113,9 @@ private fun notifyPost(p: WantedPost) {
  * The Wanted notifications this app has on GNOME's list, so Clear chat can take a chat's ones
  * down. Persisted, because they stay on the list after the window closes. GNOME numbers
  * notifications per shell run, so an entry from an earlier gnome-shell is dropped — its id
- * may now belong to someone else's notification.
+ * may now belong to someone else's notification. Entries are not removed when notify-send
+ * exits: here it exits at once ("Actions are not supported … non-interactively"), and within
+ * one shell run ids only grow, so closing one the user already dismissed is a harmless no-op.
  */
 private object Raised {
     private const val KEY = "raisedNotifications"
@@ -140,8 +141,6 @@ private object Raised {
         val shell = shellPid() ?: return
         save(load().filter { it.id != id } + Entry(id, chatJid, ts, shell))
     }
-
-    @Synchronized fun remove(id: Long) = save(load().filter { it.id != id })
 
     fun isCleared(ts: String, cutoff: String?): Boolean {
         if (cutoff == null) return false
