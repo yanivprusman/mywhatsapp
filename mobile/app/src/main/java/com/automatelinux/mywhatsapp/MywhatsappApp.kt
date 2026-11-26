@@ -8,6 +8,7 @@ class MywhatsappApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AndroidPlatform.init(this)
+        ChatCleared.onCleared = { jid, at -> WantedWatcherService.closeCleared(this, mapOf(jid to at)) }
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(WantedWatcherService.CHANNEL_POSTS, "Wanted posts", NotificationManager.IMPORTANCE_HIGH)

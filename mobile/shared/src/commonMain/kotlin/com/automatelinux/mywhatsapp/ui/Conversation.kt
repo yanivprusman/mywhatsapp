@@ -1,5 +1,6 @@
 package com.automatelinux.mywhatsapp.ui
 
+import com.automatelinux.mywhatsapp.ChatCleared
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -208,7 +209,7 @@ fun ConversationScreen(chat: Chat, initialFilter: String?, onBack: () -> Unit, o
     fun clearChat() {
         val upTo = if (filter == "all") messages.firstOrNull { !it.pending && !it.failed }?.ts else null
         scope.launch {
-            try { api.clear(chat.jid, upTo); reload++; hint = "Chat cleared · ⋮ → Show history brings it back" }
+            try { val at = api.clear(chat.jid, upTo); ChatCleared.onCleared?.invoke(chat.jid, at); reload++; hint = "Chat cleared · ⋮ → Show history brings it back" }
             catch (e: Exception) { hint = "Couldn't clear: ${e.message}" }
         }
     }

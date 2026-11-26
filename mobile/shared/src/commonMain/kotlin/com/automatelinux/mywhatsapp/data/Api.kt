@@ -55,7 +55,11 @@ data class Chat(
 @Serializable private data class GroupSwitchBody(val kind: String, val id: String, val shown: Boolean)
 
 @Serializable data class WantedPost(val chatJid: String, val chatName: String, val message: Message)
-@Serializable data class WantedResponse(val posts: List<WantedPost>, val latest: String)
+@Serializable data class WantedResponse(
+    val posts: List<WantedPost>,
+    val latest: String,
+    val cleared: Map<String, String> = emptyMap(), // chat id → Clear-chat cutoff (posts at or before it are cleared)
+)
 
 @Serializable private data class ChatsResponse(val chats: List<Chat>)
 @Serializable data class MessagesPage(
@@ -75,6 +79,7 @@ data class Chat(
 @Serializable private data class HelperBody(val said: String)
 @Serializable private data class HelperResponse(val turns: List<HelperTurn>)
 @Serializable private data class ClearBody(val upTo: String?)
+@Serializable private data class ClearResponse(val clearedAt: String)
 @Serializable private data class StateBody(val filter: String? = null, val seen: String? = null)
 
 /** The app's backend (Next.js on the dev host), which reads the leader's WhatsApp bridge. */
@@ -161,9 +166,11 @@ class Api(private val baseUrl: String, private val token: String) {
     }
 
     /** Hide everything up to [upTo] (null = the newest stored message). Nothing is deleted in WhatsApp. */
-    suspend fun clear(jid: String, upTo: String?) {
-        httpRequest("POST", url("/api/chats/${enc(jid)}/clear"), token, json.encodeToString(ClearBody(upTo)))
-    }
+    /** Returns the cutoff the server stored. */
+    suspend fun clear(jid: String, upTo: String?): String =
+        json.decodeFromString<ClearResponse>(
+            httpRequest("POST", url("/api/chats/${enc(jid)}/clear"), token, json.encodeToString(ClearBody(upTo))).decodeToString(),
+        ).clearedAt
 
     /** Undo [clear]: the whole history shows again. */
     suspend fun restoreHistory(jid: String) {

@@ -51,6 +51,14 @@ object Alerts {
         set(v) { appSettings().putBoolean(KEY, v); onChange?.invoke(v) }
 }
 
+/**
+ * "Clear chat" just succeeded here: the platform takes down the Wanted notifications it raised
+ * for that chat up to the cutoff. Other devices learn the cutoff from /api/wanted's `cleared`.
+ */
+object ChatCleared {
+    var onCleared: ((chatJid: String, clearedAt: String) -> Unit)? = null
+}
+
 /** A chat a notification asked to open (set by the Android activity, consumed by App()). */
 object Launch {
     val openChat = MutableStateFlow<String?>(null)

@@ -1,5 +1,6 @@
 import { authorize } from "@/lib/auth";
 import { query } from "@/lib/bridge";
+import { clearedAt } from "@/lib/cleared";
 import { chatNames, displayName, sourcesOf, visibleChats } from "@/lib/chats";
 import { isWanted } from "@/lib/filters";
 import { normalizeText } from "@/lib/merged";
@@ -16,6 +17,10 @@ const REPOST_WINDOW_DAYS = 30;
  * install starts from now instead of alerting on the whole history.
  * In a merged chat, a person re-posting the same text (in any of its groups,
  * within 30 days) does not alert again.
+ *
+ * `cleared` maps each chat to its Clear-chat cutoff, so every device can take
+ * down the notifications it already raised for posts at or before it — a chat
+ * cleared on the phone empties the desktop's notification list too.
  */
 export async function GET(req: Request) {
   const denied = authorize(req);
@@ -23,11 +28,16 @@ export async function GET(req: Request) {
   const after = new URL(req.url).searchParams.get("after");
   const shown = visibleChats();
   const every = shown.flatMap(sourcesOf);
+  const cleared: Record<string, string> = {};
+  for (const def of shown) {
+    const c = clearedAt(def.id);
+    if (c) cleared[def.id] = c;
+  }
   try {
     if (!after) {
-      if (!every.length) return Response.json({ posts: [], latest: new Date().toISOString() }); // every chat switched off
+      if (!every.length) return Response.json({ posts: [], latest: new Date().toISOString(), cleared }); // every chat switched off
       const [row] = await query(`SELECT MAX(timestamp) FROM messages WHERE chat_jid IN (${every.map(() => "?").join(",")})`, every);
-      return Response.json({ posts: [], latest: row?.[0] ? String(row[0]).replace(" ", "T") : new Date().toISOString() });
+      return Response.json({ posts: [], latest: row?.[0] ? String(row[0]).replace(" ", "T") : new Date().toISOString(), cleared });
     }
     const posts = [];
     let latest = after;
@@ -64,7 +74,7 @@ export async function GET(req: Request) {
       })));
     }
     posts.sort((a, b) => a.message.ts.localeCompare(b.message.ts));
-    return Response.json({ posts, latest });
+    return Response.json({ posts, latest, cleared });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 502 });
   }

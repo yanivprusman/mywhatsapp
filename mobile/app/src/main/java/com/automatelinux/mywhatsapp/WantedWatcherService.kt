@@ -58,7 +58,9 @@ class WantedWatcherService : Service() {
             try {
                 val after = settings.getStringOrNull(KEY_AFTER)
                 val res = api.wanted(after)
-                if (after != null) res.posts.forEach(::notifyPost)
+                // A chat cleared anywhere (desktop included) takes its notifications off the phone.
+                closeCleared(this@WantedWatcherService, res.cleared)
+                if (after != null) res.posts.filterNot { isCleared(it.message.ts, res.cleared[it.chatJid]) }.forEach(::notifyPost)
                 settings.putString(KEY_AFTER, res.latest)
                 if (failingSince != null) {
                     failingSince = null
@@ -96,6 +98,7 @@ class WantedWatcherService : Service() {
             .setContentIntent(open)
             .setAutoCancel(true)
             .setGroup(GROUP_POSTS)
+            .addExtras(android.os.Bundle().apply { putString(X_CHAT, p.chatJid); putString(X_TS, m.ts) })
         if (Regex("^\\d{6,15}$").matches(m.sender)) {
             AndroidPlatform.whatsAppIntent(m.sender)?.let { wa ->
                 val dismissThenOpen = Intent(this, DismissAndOpenActivity::class.java)
@@ -134,12 +137,31 @@ class WantedWatcherService : Service() {
         private const val ID_WATCHER = 1
         private const val ID_GROUP = 2
         private const val POLL_MS = 60_000L
+        private const val X_CHAT = "mywhatsapp.chatJid"
+        private const val X_TS = "mywhatsapp.ts"
         @Volatile private var running = false
 
         /** Opening the app means the posts were seen — clear them, as WhatsApp does. The watcher stays. */
         fun clearPosts(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java)
             nm.activeNotifications.filter { it.id != ID_WATCHER }.forEach { nm.cancel(it.id) }
+        }
+
+        fun isCleared(ts: String, cutoff: String?): Boolean {
+            if (cutoff == null) return false
+            return runCatching { !java.time.OffsetDateTime.parse(ts).toInstant().isAfter(java.time.OffsetDateTime.parse(cutoff).toInstant()) }.getOrDefault(false)
+        }
+
+        /** Takes down every post notification at or before its chat's Clear-chat cutoff. */
+        fun closeCleared(context: Context, cleared: Map<String, String>) {
+            if (cleared.isEmpty()) return
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.activeNotifications.filter { sbn ->
+                val x = sbn.notification.extras
+                val chat = x.getString(X_CHAT) ?: return@filter false
+                isCleared(x.getString(X_TS) ?: return@filter false, cleared[chat])
+            }.forEach { nm.cancel(it.id) }
+            dropEmptySummary(nm)
         }
 
         /** A group summary outlives its children unless removed, and alone it still counts as a badge. */

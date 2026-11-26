@@ -22,6 +22,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.time.OffsetDateTime
 
 private const val KEY_AFTER = "wantedAfter"
 private const val POLL_MS = 60_000L
@@ -30,6 +34,7 @@ fun main() {
     // Alerts are for posts that arrive while they are on: switching them off forgets the
     // resume point, so switching back on doesn't dump everything posted in between.
     Alerts.onChange = { on -> if (!on) appSettings().remove(KEY_AFTER) }
+    ChatCleared.onCleared = { jid, at -> Raised.closeCleared(mapOf(jid to at)) }
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { watchWanted() }
 
     application {
@@ -59,7 +64,9 @@ private suspend fun watchWanted() {
             try {
                 val after = settings.getStringOrNull(KEY_AFTER)
                 val res = api.wanted(after)
-                if (after != null) res.posts.forEach(::notifyPost)
+                // A chat cleared anywhere (phone included) takes its notifications off this desktop.
+                Raised.closeCleared(res.cleared)
+                if (after != null) res.posts.filterNot { Raised.isCleared(it.message.ts, res.cleared[it.chatJid]) }.forEach(::notifyPost)
                 settings.putString(KEY_AFTER, res.latest)
                 failing = false
             } catch (e: Exception) {
@@ -81,7 +88,7 @@ private fun notifyPost(p: WantedPost) {
     val sender = (m.senderName ?: "+${m.sender}").removePrefix("~ ")
     val hasPhone = Regex("^\\d{6,15}$").matches(m.sender)
     val cmd = buildList {
-        addAll(listOf("notify-send", "--app-name=MyWhatsApp", "--icon=mywhatsapp", "--action=open=Open chat"))
+        addAll(listOf("notify-send", "--print-id", "--app-name=MyWhatsApp", "--icon=mywhatsapp", "--action=open=Open chat"))
         if (hasPhone) add("--action=message=Message $sender")
         add("$sender · ${p.chatName}")
         add(m.text.ifBlank { "New job post" })
@@ -90,9 +97,71 @@ private fun notifyPost(p: WantedPost) {
         val proc = runCatching { ProcessBuilder(cmd).redirectErrorStream(false).start() }.getOrElse {
             System.err.println("MyWhatsApp: notify-send failed — ${it.message}"); return@Thread
         }
-        when (proc.inputStream.bufferedReader().readText().trim()) {
+        // --print-id: the first line is GNOME's id (what Clear chat closes it by), then the chosen action.
+        val out = proc.inputStream.bufferedReader()
+        val id = out.readLine()?.trim()?.toLongOrNull()
+        if (id != null) Raised.add(id, p.chatJid, m.ts)
+        val action = out.readText().trim()
+        if (id != null) Raised.remove(id) // clicked, dismissed or closed: it is gone from the list
+        when (action) {
             "open" -> Launch.openChat.value = p.chatJid
             "message" -> openWhatsApp(m.sender)?.let { System.err.println("MyWhatsApp: $it") }
         }
     }.apply { isDaemon = true }.start()
+}
+
+/**
+ * The Wanted notifications this app has on GNOME's list, so Clear chat can take a chat's ones
+ * down. Persisted, because they stay on the list after the window closes. GNOME numbers
+ * notifications per shell run, so an entry from an earlier gnome-shell is dropped — its id
+ * may now belong to someone else's notification.
+ */
+private object Raised {
+    private const val KEY = "raisedNotifications"
+    private const val MAX = 300
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Serializable private data class Entry(val id: Long, val chatJid: String, val ts: String, val shellPid: Long)
+
+    private fun shellPid(): Long? = ProcessHandle.allProcesses()
+        .filter { it.info().command().orElse("").endsWith("/gnome-shell") }
+        .findFirst().map { it.pid() }.orElse(null)
+
+    private fun load(): List<Entry> {
+        val raw = appSettings().getStringOrNull(KEY) ?: return emptyList()
+        val all = runCatching { json.decodeFromString<List<Entry>>(raw) }.getOrDefault(emptyList())
+        val shell = shellPid() ?: return emptyList()
+        return all.filter { it.shellPid == shell }
+    }
+
+    private fun save(list: List<Entry>) = appSettings().putString(KEY, json.encodeToString(list.takeLast(MAX)))
+
+    @Synchronized fun add(id: Long, chatJid: String, ts: String) {
+        val shell = shellPid() ?: return
+        save(load().filter { it.id != id } + Entry(id, chatJid, ts, shell))
+    }
+
+    @Synchronized fun remove(id: Long) = save(load().filter { it.id != id })
+
+    fun isCleared(ts: String, cutoff: String?): Boolean {
+        if (cutoff == null) return false
+        return runCatching { !OffsetDateTime.parse(ts).toInstant().isAfter(OffsetDateTime.parse(cutoff).toInstant()) }.getOrDefault(false)
+    }
+
+    /** Closes every notification posted at or before its chat's cutoff. */
+    @Synchronized fun closeCleared(cleared: Map<String, String>) {
+        if (cleared.isEmpty()) return
+        val (gone, kept) = load().partition { isCleared(it.ts, cleared[it.chatJid]) }
+        if (gone.isEmpty()) return
+        gone.forEach { close(it.id) }
+        save(kept)
+    }
+
+    private fun close(id: Long) {
+        val cmd = listOf("gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
+            "--object-path", "/org/freedesktop/Notifications",
+            "--method", "org.freedesktop.Notifications.CloseNotification", id.toString())
+        runCatching { ProcessBuilder(cmd).redirectErrorStream(true).start().waitFor() }
+            .onFailure { System.err.println("MyWhatsApp: couldn't close notification $id — ${it.message}") }
+    }
 }
