@@ -1,0 +1,50 @@
+{
+ "pairs": [
+  {
+   "name": "app",
+   "web": [
+    "app",
+    "lib"
+   ],
+   "phone": [
+    "mobile"
+   ]
+  }
+ ],
+ "webOnly": {},
+ "phoneOnly": {},
+ "baseline": {
+  "app": {
+   "web": [],
+   "phone": [
+    "back",
+    "chat-menu-groups",
+    "chat-menu-hide",
+    "explore-channels",
+    "fab-text-status",
+    "filter-add-list",
+    "find-channels",
+    "floating-date",
+    "groups-error",
+    "helper-ask",
+    "helper-draft-*",
+    "helper-expand",
+    "helper-input",
+    "message-card",
+    "message-input",
+    "mode-*",
+    "search-chats",
+    "settings-filter-*",
+    "sheet-date",
+    "show-history",
+    "show-history-empty",
+    "tool-wanted-alerts",
+    "transcript-close",
+    "transcript-copy",
+    "transcript-retry",
+    "voice-transcript",
+    "wanted-alerts-switch"
+   ]
+  }
+ }
+}
