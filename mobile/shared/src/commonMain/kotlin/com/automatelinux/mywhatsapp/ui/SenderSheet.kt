@@ -7,10 +7,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
@@ -88,12 +92,19 @@ fun SenderSheet(chat: Chat, m: Message, onDismiss: () -> Unit, onResult: (String
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp).testTag("sheet-date"),
             )
             if (m.text.isNotBlank()) {
-                Text(
-                    m.text, color = c.text, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(textDirection = TextDirection.Content, textAlign = TextAlign.Start),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp)).background(c.chatBg).padding(12.dp),
-                )
+                // Selectable, so part of a post (an address, a date) can be copied. The whole text
+                // is here, scrolling when long: what is clipped away could not be selected.
+                SelectionContainer(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp)).background(c.chatBg)
+                        .heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        m.text, color = c.text, fontSize = 15.sp, lineHeight = 20.sp,
+                        style = TextStyle(textDirection = TextDirection.Content, textAlign = TextAlign.Start),
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    )
+                }
             } else Spacer(Modifier.height(12.dp))
             // The post where it was written: WhatsApp opens the group and searches for the post, landing on it.
             SheetAction(
