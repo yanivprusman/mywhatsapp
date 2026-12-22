@@ -3,6 +3,7 @@ package com.automatelinux.mywhatsapp.ui
 import com.automatelinux.mywhatsapp.ChatCleared
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -494,7 +495,8 @@ private fun linkified(text: String): AnnotatedString {
 @Composable
 private fun Bubble(chat: Chat, m: Message, firstOfRun: Boolean, showKind: Boolean, onTap: () -> Unit) {
     val c = Wa.colors
-    val shape = bubbleShape(m.fromMe, firstOfRun, r = 22f, t = 24f)
+    // In dp, like the text padding below: raw pixels made the tail strip wider than the padding on a 1x desktop screen, clipping the text.
+    val shape = with(LocalDensity.current) { bubbleShape(m.fromMe, firstOfRun, r = 8.dp.toPx(), t = 8.5.dp.toPx()) }
     Row(
         Modifier.fillMaxWidth().padding(
             start = if (m.fromMe) 56.dp else 6.dp, end = if (m.fromMe) 6.dp else 56.dp,
