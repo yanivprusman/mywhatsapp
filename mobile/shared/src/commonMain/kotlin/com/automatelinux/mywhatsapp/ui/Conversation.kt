@@ -156,8 +156,12 @@ fun ConversationScreen(chat: Chat, initialFilter: String?, onBack: () -> Unit, o
         while (true) {
             delay(4000)
             try {
-                val newest = messages.firstOrNull { !it.pending && !it.failed }?.ts ?: continue
-                val fresh = api.messages(chat.jid, filter, after = newest).messages
+                // An empty chat polls too (from its cutoff), or a restored history and new posts would never show.
+                val newest = messages.firstOrNull { !it.pending && !it.failed }?.ts ?: clearedAt
+                val page = api.messages(chat.jid, filter, after = newest)
+                // Cleared, or its history restored, on another device: start over from the server's cutoff.
+                if (page.clearedAt != clearedAt) { reload++; break }
+                val fresh = page.messages
                 if (fresh.isNotEmpty()) {
                     // The bridge's echo replaces our optimistic copy of the same text.
                     fresh.forEach { f -> messages.removeAll { it.pending && it.text == f.text } }
